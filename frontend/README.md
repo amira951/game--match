@@ -36,3 +36,8 @@ L'URL de l'API peut être modifiée en créant un fichier `.env` depuis `.env.ex
 - Interface responsive
 
 La recommandation par embeddings et le dashboard de mesures avancées sont affichés comme fonctionnalités à venir, et non comme fonctionnalités opérationnelles.
+
+## Design
+
+Thème sombre + orange (palette : fond `#141414`, cartes `#242424`, accent `#FF6B35`, texte `#F4F1EA`, secondaire `#A1A1AA`).
+Slogan : « Trouve ton prochain jeu. ». Logo et favicon dans `public/`. Polices (Barlow) incluses via `@fontsource`, aucune dépendance à Google Fonts.

@@ -43,7 +43,7 @@ Exemple : {action, combat, hackandslash} et {action, mondeouvert, rpg} ont 1 tag
 |---|---|
 | Frontend | Vue.js 3, Vite |
 | Backend | Python, FastAPI |
-| Persistance | CSV nettoyé (`games_clean.csv`) lu par Pandas. SQLite prévu pour préférences utilisateur (v0.2) |
+| Persistance | CSV nettoyé (`games_clean.csv`) lu par Pandas |
 | Données | Pandas, NumPy |
 | Embeddings | Sentence Transformers |
 | Visualisation | Chart.js |

@@ -58,8 +58,12 @@ class JaccardRecommender:
         scores = common / np.maximum(union, 1)
 
         scores[game_id] = -1  # le jeu lui-même ne doit pas être recommandé
-        # tri stable : à score égal on garde l'ordre du CSV (comme la version naïve)
-        top = np.argsort(-scores, kind="stable")[:min(k, n - 1)]  # jamais le jeu lui-même
+        # tri partiel : on ne trie que les jeux dont le score atteint celui du k-ième
+        # (à score égal on garde l'ordre du CSV, comme la version naïve)
+        k = min(k, n - 1)  # jamais le jeu lui-même
+        seuil = np.partition(scores, -k)[-k]
+        candidats = np.flatnonzero(scores >= seuil)
+        top = candidats[np.argsort(-scores[candidats], kind="stable")[:k]]
         elapsed = (time.perf_counter() - start) * 1000
         return {
             "method": "jaccard",

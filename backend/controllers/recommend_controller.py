@@ -8,6 +8,11 @@ repo = GameRepository()
 jaccard_reco = JaccardRecommender(repo)
 embedding_reco = EmbeddingRecommender(repo)
 
+@router.get("/status")
+def status():
+    """État des deux méthodes (le frontend s'en sert pour afficher les embeddings comme disponibles ou non)."""
+    return {"jaccard": {"available": True, "games": repo.count()}, "embeddings": embedding_reco.status()}
+
 @router.get("/games")
 def list_games(search: str = "", limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)):
     return repo.search(search, limit, offset)

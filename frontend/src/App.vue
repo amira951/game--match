@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-import { Gamepad2, Search, ArrowRight, X, AlertCircle, LoaderCircle, Check } from 'lucide-vue-next'
+import { Gamepad2, Search, ArrowRight, ArrowUp, X, AlertCircle, LoaderCircle, Check, Info } from 'lucide-vue-next'
 
 const API = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
 const SLOGAN_START = 'Trouve ton prochain'
@@ -15,6 +15,9 @@ const loadingGames = ref(false)
 const loadingResults = ref(false)
 const results = ref(null)
 const embResults = ref(null)
+const embError = ref('')
+const embStatus = ref(null)
+const searchInput = ref(null)
 const error = ref('')
 const searchError = ref('')
 const k = ref(6)
@@ -44,6 +47,34 @@ const perfRows = computed(() => {
 })
 
 const displayed = computed(() => results.value?.results?.slice(0, k.value) || [])
+const displayedEmb = computed(() => embResults.value?.results?.slice(0, k.value) || [])
+
+// Jeux proposés par les deux méthodes (pour comparer les deux listes d'un coup d'œil)
+const commonIds = computed(() => {
+  const emb = new Set(displayedEmb.value.map(g => g.id))
+  return new Set(displayed.value.filter(g => emb.has(g.id)).map(g => g.id))
+})
+
+const columns = computed(() => [
+  {
+    key: 'jaccard',
+    title: 'Jaccard',
+    sub: 'Tags en commun entre les jeux',
+    ok: !!results.value,
+    list: displayed.value,
+    message: '',
+  },
+  {
+    key: 'embeddings',
+    title: 'Embeddings',
+    sub: 'Sens des descriptions (IA)',
+    ok: !!embResults.value,
+    list: displayedEmb.value,
+    message: embError.value,
+  },
+])
+
+const embReady = computed(() => embStatus.value?.available === true)
 
 async function searchGames() {
   const req = ++requestNumber
@@ -69,7 +100,7 @@ watch(query, value => {
   // La valeur vient de choose() : ne pas rouvrir la liste ni relancer une recherche.
   if (selected.value && value === selected.value.title) return
   // Le texte a été modifié à la main : l'ancien jeu choisi n'est plus valide.
-  if (selected.value) { selected.value = null; results.value = null }
+  if (selected.value) { selected.value = null; results.value = null; embResults.value = null }
   suggestionsOpen.value = true
   clearTimeout(debounce)
   debounce = setTimeout(searchGames, 240)
@@ -78,8 +109,18 @@ watch(query, value => {
 function closeOnOutsideClick(e) {
   if (searchBox.value && !searchBox.value.contains(e.target)) suggestionsOpen.value = false
 }
+async function loadStatus() {
+  try {
+    const r = await fetch(`${API}/api/status`)
+    if (r.ok) embStatus.value = (await r.json()).embeddings
+  } catch {
+    embStatus.value = null
+  }
+}
+
 onMounted(() => {
   searchGames()
+  loadStatus()
   document.addEventListener('click', closeOnOutsideClick)
 })
 onBeforeUnmount(() => document.removeEventListener('click', closeOnOutsideClick))
@@ -89,12 +130,14 @@ function choose(game) {
   query.value = game.title
   suggestionsOpen.value = false
   results.value = null
+  embResults.value = null
   error.value = ''
 }
 
 function clearSelection() {
   selected.value = null
   results.value = null
+  embResults.value = null
   query.value = ''
   suggestionsOpen.value = true
 }
@@ -108,21 +151,33 @@ async function recommend() {
   error.value = ''
   results.value = null
   embResults.value = null
+  embError.value = ''
   try {
     const q = `${selected.value.id}?k=${k.value}&memory=true`
-    const [r, re] = await Promise.all([
-      fetch(`${API}/api/recommend/jaccard/${q}`),
-      fetch(`${API}/api/recommend/embeddings/${q}`).catch(() => null),
-    ])
+    // Une requête après l'autre : le backend mesure la mémoire de chacune séparément.
+    const r = await fetch(`${API}/api/recommend/jaccard/${q}`)
     if (!r.ok) throw new Error(`Erreur HTTP ${r.status}`)
-    results.value = await r.json()
-    embResults.value = re && re.ok ? await re.json() : null
+    const jaccardData = await r.json()
+    const re = await fetch(`${API}/api/recommend/embeddings/${q}`).catch(() => null)
+    results.value = jaccardData
+    if (re && re.ok) {
+      embResults.value = await re.json()
+    } else {
+      // 503 : le backend explique pourquoi (fichier d'embeddings absent, etc.)
+      embError.value = (re && (await re.json().catch(() => null))?.detail) || "Le backend n'a pas répondu pour les embeddings."
+    }
+    loadStatus()
     document.getElementById('recommendations')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   } catch (e) {
     error.value = `Impossible de charger les recommandations : ${e.message}`
   } finally {
     loadingResults.value = false
   }
+}
+
+function anotherGame() {
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+  setTimeout(() => { searchInput.value?.focus(); searchInput.value?.select() }, 350)
 }
 </script>
 
@@ -154,6 +209,7 @@ async function recommend() {
           <Search class="search-icon" :size="20" aria-hidden="true" />
           <input
             id="game-search"
+            ref="searchInput"
             v-model="query"
             placeholder="Ex. Elden Ring, Stardew Valley, Hades…"
             autocomplete="off"
@@ -209,14 +265,14 @@ async function recommend() {
       <div class="section-head">
         <h2>Jeux similaires</h2>
         <p v-if="results">{{ displayed.length }} recommandation{{ displayed.length > 1 ? 's' : '' }}<template v-if="results.source"> à partir de <strong>{{ results.source }}</strong></template></p>
-        <p v-else>Calculé à partir des tags des jeux Steam.</p>
+        <p v-else>Deux méthodes comparées côte à côte : les tags (Jaccard) et le sens des descriptions (embeddings).</p>
       </div>
 
       <p v-if="error" class="error-banner" role="alert"><AlertCircle :size="18" /> {{ error }}</p>
 
       <div v-if="loadingResults" class="empty">
         <LoaderCircle class="spin" :size="26" />
-        <p>Comparaison des tags en cours…</p>
+        <p>Calcul des similarités en cours…</p>
       </div>
 
       <div v-else-if="!results" class="empty">
@@ -225,28 +281,46 @@ async function recommend() {
       </div>
 
       <template v-if="results">
-        <div class="game-grid">
-          <article v-for="(game, index) in displayed" :key="game.id" class="game-card">
-            <div class="game-image">
-              <Gamepad2 class="fallback-icon" :size="44" aria-hidden="true" />
-              <img v-if="image(game)" :src="image(game)" :alt="game.title" loading="lazy" @error="$event.target.style.display = 'none'" />
-              <span class="rank">{{ index + 1 }}</span>
+        <div class="compare">
+          <section v-for="col in columns" :key="col.key" class="compare-col" :aria-label="`Recommandations ${col.title}`">
+            <header class="compare-head">
+              <h3>{{ col.title }}</h3>
+              <p>{{ col.sub }}</p>
+            </header>
+
+            <ol v-if="col.ok" class="rec-list">
+              <li v-for="(game, index) in col.list" :key="game.id" class="rec-row" :class="{ shared: commonIds.has(game.id) }">
+                <span class="rec-rank">{{ index + 1 }}</span>
+                <div class="rec-thumb">
+                  <Gamepad2 class="fallback-icon" :size="26" aria-hidden="true" />
+                  <img v-if="image(game)" :src="image(game)" :alt="game.title" loading="lazy" @error="$event.target.style.display = 'none'" />
+                </div>
+                <div class="rec-body">
+                  <h4 :title="game.title">{{ game.title }}</h4>
+                  <p class="genre">{{ game.genres || 'Jeu vidéo' }}</p>
+                  <div class="score">
+                    <div class="score-track" role="img" :aria-label="`Similarité ${fmt(game.score)}`"><div :style="{ width: score(game) + '%' }"></div></div>
+                    <span>{{ fmt(game.score) }}</span>
+                  </div>
+                </div>
+                <span v-if="commonIds.has(game.id)" class="badge" title="Proposé par les deux méthodes">En commun</span>
+              </li>
+            </ol>
+
+            <div v-else class="col-unavailable" role="status">
+              <Info :size="22" aria-hidden="true" />
+              <p>{{ col.message || 'Aucun résultat pour cette méthode.' }}</p>
+              <p v-if="col.key === 'embeddings' && !col.message.includes('generate_embeddings')" class="hint">
+                Une seule fois, dans le dossier <code>backend</code> : <code>python scripts/generate_embeddings.py</code>, puis relance l'API.
+              </p>
             </div>
-            <div class="game-info">
-              <h3 :title="game.title">{{ game.title }}</h3>
-              <p class="genre">{{ game.genres || 'Jeu vidéo' }}</p>
-              <div class="score">
-                <div class="score-track" role="img" :aria-label="`Similarité ${fmt(game.score)}`"><div :style="{ width: score(game) + '%' }"></div></div>
-                <span>{{ fmt(game.score) }}</span>
-              </div>
-            </div>
-          </article>
+          </section>
         </div>
 
         <dl class="metrics">
-          <div><dt>Temps d'exécution</dt><dd>{{ results.metrics?.time_ms ?? '—' }} ms</dd></div>
-          <div><dt>Jeux comparés</dt><dd>{{ results.metrics?.compared ?? '—' }}</dd></div>
-          <div><dt>Algorithme</dt><dd>Jaccard</dd></div>
+          <div><dt>Jaccard</dt><dd>{{ results.metrics?.time_ms ?? '—' }} ms</dd></div>
+          <div><dt>Embeddings</dt><dd>{{ embResults ? `${embResults.metrics?.time_ms ?? '—'} ms` : 'non disponible' }}</dd></div>
+          <div><dt>Jeux proposés par les deux méthodes</dt><dd>{{ embResults ? `${commonIds.size} sur ${displayed.length}` : '—' }}</dd></div>
         </dl>
 
         <div class="perf">
@@ -269,6 +343,12 @@ async function recommend() {
             Embeddings indisponibles : lance <code>python scripts/generate_embeddings.py</code> dans le dossier backend.
           </p>
         </div>
+
+        <div class="again">
+          <button class="btn btn-ghost" type="button" @click="anotherGame">
+            <ArrowUp :size="18" /> Choisir un autre jeu
+          </button>
+        </div>
       </template>
     </section>
 
@@ -287,13 +367,13 @@ async function recommend() {
             <p>Compare les tags de chaque jeu et garde ceux qui en partagent le plus avec ton jeu préféré.</p>
           </article>
           <article class="method">
-            <p class="status"><span></span> Bientôt disponible</p>
+            <p class="status" :class="{ live: embReady }"><span></span> {{ embReady ? 'Disponible' : 'Embeddings à générer' }}</p>
             <h3>Embeddings sémantiques</h3>
             <p>Analyse le sens des descriptions avec un modèle (Sentence Transformers) pour trouver des jeux proches.</p>
           </article>
         </div>
 
-        <p class="note">Le tableau comparatif complet (temps, mémoire, énergie) sera disponible quand les deux méthodes seront intégrées.</p>
+        <p class="note">Pour chaque jeu choisi, les deux méthodes donnent chacune leur liste. Le tableau « Performances et complexité » compare leur temps, leur mémoire et leur complexité.</p>
       </div>
     </section>
   </main>

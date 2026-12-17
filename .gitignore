@@ -5,6 +5,7 @@ __pycache__/
 .pytest_cache/
 backend/data/raw/
 *.npy
+!backend/data/embeddings.npy
 node_modules/
 dist/
 .env

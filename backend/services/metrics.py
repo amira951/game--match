@@ -1,4 +1,5 @@
 import os
+import threading
 import tracemalloc
 
 try:
@@ -13,6 +14,11 @@ def rss_mb():
     return round(psutil.Process(os.getpid()).memory_info().rss / 1024 / 1024, 2)
 
 
+# tracemalloc mesure tout le processus : deux requêtes mesurées en même temps fausseraient
+# leurs pics (et leurs temps). Ce verrou les fait passer l'une après l'autre.
+_measure_lock = threading.Lock()
+
+
 class MemoryProbe:
     """Context manager measuring peak Python allocations (tracemalloc) during a block."""
 
@@ -23,6 +29,7 @@ class MemoryProbe:
 
     def __enter__(self):
         if self.enabled:
+            _measure_lock.acquire()
             self._was_tracing = tracemalloc.is_tracing()
             if not self._was_tracing:
                 tracemalloc.start()
@@ -34,6 +41,7 @@ class MemoryProbe:
             self.peak_kb = round(tracemalloc.get_traced_memory()[1] / 1024, 2)
             if not self._was_tracing:
                 tracemalloc.stop()
+            _measure_lock.release()
 
 
 def memory_block(probe, index_mb):

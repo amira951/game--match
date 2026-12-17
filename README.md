@@ -89,6 +89,19 @@ Routes disponibles :
 |---|---|
 | `GET /api/games?search=&limit=20&offset=0` | recherche de jeux par titre, avec pagination |
 | `GET /api/recommend/jaccard/{game_id}?k=10` | recommandations par similarité de Jaccard |
+| `GET /api/recommend/embeddings/{game_id}?k=10` | recommandations par embeddings (similarité cosinus) |
+| `GET /api/status` | indique si les deux méthodes sont utilisables |
+
+Ajouter `&memory=true` aux deux routes de recommandation renvoie aussi les mesures de mémoire (pic `tracemalloc`, taille de l'index, RSS du processus) et la complexité.
+
+**Embeddings : à générer une fois.** La route embeddings a besoin du fichier `backend/data/embeddings.npy` (5000 vecteurs de 384 dimensions, environ 7,5 Mo). Tant qu'il n'existe pas, la route répond `503` et l'interface affiche « non disponible » dans la colonne Embeddings. Pour le créer (connexion Internet nécessaire la première fois, le modèle fait environ 90 Mo) :
+
+```powershell
+pip install -r requirements-embeddings.txt
+.venv\Scripts\python.exe scripts\generate_embeddings.py
+```
+
+Puis redémarrer l'API. Le fichier est versionné dans Git (voir `.gitignore`) : une fois généré et commité, les autres membres de l'équipe n'ont rien à régénérer.
 
 Régénérer l'échantillon (facultatif, nécessite `games.csv` dans `backend/data/raw/`) :
 
@@ -119,7 +132,7 @@ Autres commandes :
 | `npm run build` | génère la version de production dans `dist/` |
 | `npm run preview` | prévisualise la version de production |
  
-L'interface permet de rechercher un jeu par titre, de le sélectionner puis d'afficher les jeux recommandés par similarité de Jaccard, avec leur score. Un tableau « Performances et complexité » affiche pour Jaccard le temps de la requête, le nombre de jeux comparés, le pic mémoire, la mémoire de l'index, la mémoire du processus et la complexité.
+Déroulement : l'utilisateur recherche un jeu par titre, le sélectionne, puis obtient deux listes de recommandations côte à côte, une par méthode (Jaccard et embeddings), avec le score de similarité de chaque jeu. Les jeux proposés par les deux méthodes sont repérés par l'étiquette « En commun ». Un tableau « Performances et complexité » compare ensuite le temps de la requête, le nombre de jeux comparés, le pic mémoire, la mémoire de l'index, la mémoire du processus et la complexité. Le bouton « Choisir un autre jeu » permet de relancer une comparaison.
 
 ## Tests
 

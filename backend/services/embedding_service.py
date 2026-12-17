@@ -23,13 +23,28 @@ class EmbeddingRecommender:
                 raise EmbeddingsNotAvailable(
                     "Embeddings non générés : lancez 'python scripts/generate_embeddings.py' depuis le dossier backend."
                 )
-            emb = np.load(EMBEDDINGS_FILE)
-            if emb.shape[0] != self.repo.count():
+            try:
+                emb = np.load(EMBEDDINGS_FILE)
+            except Exception as e:  # fichier tronqué ou corrompu
+                raise EmbeddingsNotAvailable(
+                    f"Fichier d'embeddings illisible ({e}) : relancez scripts/generate_embeddings.py."
+                )
+            if emb.ndim != 2 or emb.shape[0] != self.repo.count():
                 raise EmbeddingsNotAvailable(
                     "Le fichier d'embeddings ne correspond pas au CSV : relancez scripts/generate_embeddings.py."
                 )
-            self._emb = emb
+            # normalisation (au cas où le fichier ne l'est pas) : produit scalaire = similarité cosinus
+            norms = np.linalg.norm(emb, axis=1, keepdims=True)
+            self._emb = (emb / np.maximum(norms, 1e-12)).astype("float32")
         return self._emb
+
+    def status(self) -> dict:
+        """Dit si les embeddings sont utilisables, sans lever d'exception."""
+        try:
+            emb = self._load()
+            return {"available": True, "games": int(emb.shape[0]), "dimensions": int(emb.shape[1]), "message": ""}
+        except EmbeddingsNotAvailable as e:
+            return {"available": False, "games": 0, "dimensions": 0, "message": str(e)}
 
     def recommend(self, game_id: int, k: int = 10, memory: bool = False) -> dict:
         emb = self._load()
@@ -37,7 +52,7 @@ class EmbeddingRecommender:
             res = self._recommend(emb, game_id, k)
         res["metrics"]["memory"] = memory_block(probe, round(emb.nbytes / 1024 / 1024, 2))
         res["metrics"]["complexity"] = {
-            "time": "O(n·d + n)",
+            "time": "O(n·d + k log k)",
             "index_memory": "O(n·d)",
             "offline_cost": "O(n·encodage) (une fois)",
         }
